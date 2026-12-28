@@ -1,0 +1,10 @@
+{
+  "name": "बिल र हिसाब खाता (Bill & Ledger)",
+  "short_name": "BillLedger",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f7f6",
+  "theme_color": "#0f766e",
+  "lang": "ne",
+  "icons": []
+}

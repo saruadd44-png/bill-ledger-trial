@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ne">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>बिल र हिसाब खाता (Trial PWA)</title>
+  <meta name="theme-color" content="#0f766e" />
+  <link rel="manifest" href="manifest.json" />
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root { --bg:#f4f7f6; --card:#fff; --pri:#0f766e; --ok:#15803d; --warn:#b91c1c; --text:#111827; --muted:#6b7280; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); padding:14px; }
+    .app { max-width:720px; margin:0 auto; }
+    h1 { font-size:1.35rem; margin:0 0 12px; color:var(--pri); }
+    .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; }
+    .stat { background:var(--card); padding:10px; border-radius:10px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+    .stat small { color:var(--muted); display:block; font-size:.75rem; }
+    .stat strong { font-size:1rem; }
+    .ok { color:var(--ok); } .warn { color:var(--warn); }
+    .card { background:var(--card); padding:14px; border-radius:12px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+    label { display:block; font-size:.82rem; color:var(--muted); margin-top:8px; }
+    input, select, textarea, button {
+      width:100%; padding:9px 10px; border-radius:8px; border:1px solid #d1d5db; margin-top:4px; font-size:.95rem;
+    }
+    .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    button { background:var(--pri); color:#fff; border:none; font-weight:600; cursor:pointer; }
+    button.sec { background:#e5e7eb; color:#111827; }
+    .item { border-top:1px solid #e5e7eb; padding:10px 0; display:flex; gap:10px; justify-content:space-between; align-items:flex-start; }
+    .thumb { width:64px; height:64px; object-fit:cover; border-radius:8px; border:1px solid #d1d5db; }
+    .badge { font-size:.72rem; padding:2px 7px; border-radius:999px; background:#ecfdf5; color:var(--ok); display:inline-block; }
+    .badge.pay { background:#fef2f2; color:var(--warn); }
+    .actions { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+    .actions button { width:auto; padding:6px 10px; font-size:.8rem; }
+    #ocrStatus { font-size:.82rem; color:var(--pri); margin-top:6px; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <h1>बिल स्क्यान र पाउनुपर्ने/तिर्नुपर्ने खाता (Trial)</h1>
+
+  <div class="grid3">
+    <div class="stat"><small>पाउनुपर्ने (Receivable)</small><strong id="sumRecv" class="ok">रु. 0</strong></div>
+    <div class="stat"><small>तिर्नुपर्ने (Payable)</small><strong id="sumPay" class="warn">रु. 0</strong></div>
+    <div class="stat"><small>खुद स्थिति (Net)</small><strong id="sumNet">रु. 0</strong></div>
+  </div>
+
+  <div class="card">
+    <strong>नयाँ बिल / कारोबार थप्नुहोस्</strong>
+    <label>बिल वा भरपाईको फोटो (क्यामेरा / ग्यालरी)</label>
+    <input type="file" id="billImage" accept="image/*" capture="environment" />
+    <div id="ocrStatus"></div>
+
+    <div class="row2">
+      <div>
+        <label>प्रकार</label>
+        <select id="type">
+          <option value="buy_pay">खरिद (तिर्नुपर्ने बाँकी)</option>
+          <option value="sell_recv">बिक्री (पाउनुपर्ने बाँकी)</option>
+          <option value="recv">पाउनुपर्ने मात्र (उधारो/कर्जा)</option>
+          <option value="pay">तिर्नुपर्ने मात्र (उधारो/कर्जा)</option>
+        </select>
+      </div>
+      <div>
+        <label>रकम (रु.)</label>
+        <input type="number" id="amount" step="0.01" placeholder="उदा. 2500" />
+      </div>
+    </div>
+
+    <div class="row2">
+      <div>
+        <label>व्यक्ति / पसलको नाम</label>
+        <input type="text" id="party" placeholder="उदा. हिमाल ट्रेडर्स" />
+      </div>
+      <div>
+        <label>मिति</label>
+        <input type="date" id="date" />
+      </div>
+    </div>
+
+    <label>विवरण / स्क्यान भएको टेक्स्ट</label>
+    <textarea id="note" rows="3" placeholder="सामानको नाम वा OCR बाट आएको टेक्स्ट..."></textarea>
+
+    <div class="actions">
+      <button onclick="saveEntry()">सेभ गर्नुहोस्</button>
+      <button class="sec" onclick="exportData()">ब्याकअप (JSON)</button>
+      <button class="sec" onclick="document.getElementById('importFile').click()">रिस्टोर</button>
+      <input type="file" id="importFile" accept="application/json" style="display:none" onchange="importData(event)" />
+    </div>
+  </div>
+
+  <div class="card">
+    <strong>रेकर्ड सूची</strong>
+    <input type="text" id="search" placeholder="नाम वा विवरण खोज्नुहोस्..." oninput="render()" />
+    <div id="list"></div>
+  </div>
+</div>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
+const KEY = 'nepali_bill_ledger_v1';
+let data = JSON.parse(localStorage.getItem(KEY) || '[]');
+let currentImg = '';
+document.getElementById('date').valueAsDate = new Date();
+
+document.getElementById('billImage').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => { currentImg = reader.result; };
+  reader.readAsDataURL(file);
+
+  const status = document.getElementById('ocrStatus');
+  status.textContent = 'बिल स्क्यान हुँदैछ (OCR)...';
+  try {
+    const res = await Tesseract.recognize(file, 'eng');
+    const text = res.data.text.trim();
+    document.getElementById('note').value = text;
+    const nums = (text.match(/\d{2,6}(?:[.,]\d{1,2})?/g) || [])
+      .map(n => parseFloat(n.replace(',', '')))
+      .filter(n => !isNaN(n));
+    if (nums.length) {
+      document.getElementById('amount').value = Math.max(...nums);
+    }
+    status.textContent = 'स्क्यान पूरा भयो। रकम र नाम जाँच्नुहोस्।';
+  } catch {
+    status.textContent = 'अटो OCR असफल भयो; फोटो सेभ गरेर रकम हातैले भर्नुहोस्।';
+  }
+});
+
+function saveEntry() {
+  const amount = parseFloat(document.getElementById('amount').value);
+  const party = document.getElementById('party').value.trim() || 'अज्ञात';
+  if (!amount || amount <= 0) return alert('कृपया सही रकम राख्नुहोस्।');
+
+  data.unshift({
+    id: Date.now(),
+    type: document.getElementById('type').value,
+    amount,
+    party,
+    date: document.getElementById('date').value,
+    note: document.getElementById('note').value.trim(),
+    img: currentImg,
+    settled: false
+  });
+  localStorage.setItem(KEY, JSON.stringify(data));
+  currentImg = '';
+  document.getElementById('billImage').value = '';
+  document.getElementById('amount').value = '';
+  document.getElementById('note').value = '';
+  render();
+}
+
+function toggleSettled(id) {
+  data = data.map(x => x.id === id ? { ...x, settled: !x.settled } : x);
+  localStorage.setItem(KEY, JSON.stringify(data));
+  render();
+}
+
+function delEntry(id) {
+  if (!confirm('यो रेकर्ड मेटाउने हो?')) return;
+  data = data.filter(x => x.id !== id);
+  localStorage.setItem(KEY, JSON.stringify(data));
+  render();
+}
+
+function render() {
+  const q = (document.getElementById('search').value || '').toLowerCase();
+  let recv = 0, pay = 0;
+  data.forEach(x => {
+    if (x.settled) return;
+    if (x.type === 'sell_recv' || x.type === 'recv') recv += x.amount;
+    else pay += x.amount;
+  });
+  document.getElementById('sumRecv').textContent = `रु. ${recv.toLocaleString()}`;
+  document.getElementById('sumPay').textContent = `रु. ${pay.toLocaleString()}`;
+  const net = recv - pay;
+  const netEl = document.getElementById('sumNet');
+  netEl.textContent = `रु. ${net.toLocaleString()}`;
+  netEl.className = net >= 0 ? 'ok' : 'warn';
+
+  const list = document.getElementById('list');
+  const filtered = data.filter(x =>
+    x.party.toLowerCase().includes(q) || x.note.toLowerCase().includes(q)
+  );
+  list.innerHTML = filtered.map(x => {
+    const isRecv = x.type === 'sell_recv' || x.type === 'recv';
+    return `
+      <div class="item">
+        <div style="display:flex;gap:10px;">
+          ${x.img ? `<img class="thumb" src="${x.img}" />` : ''}
+          <div>
+            <span class="badge ${isRecv ? '' : 'pay'}">${isRecv ? 'पाउनुपर्ने' : 'तिर्नुपर्ने'}</span>
+            ${x.settled ? '<span class="badge">चुक्ता</span>' : ''}
+            <div><strong>${x.party}</strong> — रु. ${x.amount.toLocaleString()}</div>
+            <small style="color:#6b7280">${x.date || ''} | ${x.note.slice(0, 90)}</small>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="sec" onclick="toggleSettled(${x.id})">${x.settled ? 'बाँकी' : 'चुक्ता'}</button>
+          <button class="sec" onclick="delEntry(${x.id})">मेटाउने</button>
+        </div>
+      </div>`;
+  }).join('') || '<p style="color:#6b7280">कुनै रेकर्ड छैन।</p>';
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'bill-ledger-backup.json';
+  a.click();
+}
+
+function importData(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      data = JSON.parse(reader.result);
+      localStorage.setItem(KEY, JSON.stringify(data));
+      render();
+    } catch { alert('मान्य JSON फाइल होइन।'); }
+  };
+  reader.readAsText(file);
+}
+render();
+</script>
+</body>
+</html>
